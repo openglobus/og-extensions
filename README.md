@@ -16,6 +16,7 @@ Extensions maintained by the OpenGlobus team. Each package in `packages/` is a s
 | [@openglobus/ext-lighting](packages/lighting) | Dialog with the sun, atmosphere, tone mapping and layer lighting settings |
 | [@openglobus/ext-atmosphere-config](packages/atmosphere-config) | Dialog with the atmosphere scattering parameters |
 | [@openglobus/ext-visible-extent](packages/visible-extent) | Draws a layer only inside the given extent, clipped in the segment shader |
+| [@openglobus/ext-geozarr](packages/geozarr) | GeoZarr datacube layer, Zarr v2 and v3, with the GeoTIFF layer rendering options |
 
 All extensions, official and community, are listed in [openglobus/extensions-catalog](https://github.com/openglobus/extensions-catalog).
 
