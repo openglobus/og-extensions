@@ -1,4 +1,4 @@
-import { CameraLock, EntityGizmo, ui, type IEntityGizmoParams } from "@openglobus/og";
+import { CameraLock, EntityGizmo, input, ui, type Entity, type IEntityGizmoParams } from "@openglobus/og";
 import { EntityEditorDialog } from "./EntityEditorDialog";
 import { addStyle, releaseStyle } from "../style";
 
@@ -8,7 +8,7 @@ export interface IEntityEditorParams extends IEntityGizmoParams {
 
 /**
  * Entity properties editor. Combines the {@link EntityGizmo} on-map transform mechanism
- * with the "Entity Properties" dialog.
+ * with the "Entity Properties" dialog. Ctrl+click selects the root entity of the clicked one.
  * @class
  * @extends {EntityGizmo}
  */
@@ -20,6 +20,7 @@ export class EntityEditor extends EntityGizmo {
     constructor(options: IEntityEditorParams = {}) {
         super({
             name: "EntityEditor",
+            selectTarget: (entity) => this._getSelectTarget(entity),
             ...options,
             tools: "full"
         });
@@ -61,6 +62,13 @@ export class EntityEditor extends EntityGizmo {
         if (this._initialized) {
             releaseStyle();
         }
+    }
+
+    protected _getSelectTarget(entity: Entity): Entity {
+        if (this._scene.readyToEdit(entity) && this.renderer!.events.isKeyPressed(input.KEY_CTRL)) {
+            return entity.rootEntity;
+        }
+        return entity;
     }
 
     protected _onUnselectEntity = () => {

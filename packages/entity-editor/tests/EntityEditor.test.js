@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
-import { Entity, EntityCollection, Scene, Ray, Vec3 } from "@openglobus/og";
+import { Entity, EntityCollection, Scene, Ray, Vec3, input } from "@openglobus/og";
 import { EntityEditor } from "../src/entityEditor/EntityEditor";
 
 // jsdom has neither ResizeObserver nor IntersectionObserver; Slider and Dialog need them.
@@ -99,9 +99,9 @@ function attachEntity(entity) {
     return collection;
 }
 
-function setup() {
+function setup(options) {
     const renderer = createRendererStub();
-    const editor = new EntityEditor();
+    const editor = new EntityEditor(options);
     editor.addTo(renderer);
     return { renderer, editor };
 }
@@ -226,6 +226,68 @@ test("a click on a map entity still drives the editor selection", () => {
     renderer.events.dispatch("lclick", { pickingObject: entity });
 
     expect(editor.getSelectedEntity()).toBe(entity);
+});
+
+function createNestedEntity() {
+    const root = new Entity({ name: "root", cartesian: new Vec3(0, 0, 0) });
+    const part = new Entity({ name: "part" });
+    const detail = new Entity({ name: "detail" });
+    part.appendChild(detail);
+    root.appendChild(part);
+    attachEntity(root);
+    return { root, part, detail };
+}
+
+function holdCtrl(renderer) {
+    renderer.events.isKeyPressed = (keyCode) => keyCode === input.KEY_CTRL;
+}
+
+test("a click on a nested entity selects the entity itself", () => {
+    const { renderer, editor } = setup();
+    const { detail } = createNestedEntity();
+
+    renderer.events.dispatch("lclick", { pickingObject: detail });
+
+    expect(editor.getSelectedEntity()).toBe(detail);
+});
+
+test("ctrl+click selects the root entity from any depth", () => {
+    const { renderer, editor } = setup();
+    const { root, part, detail } = createNestedEntity();
+    holdCtrl(renderer);
+
+    for (const entity of [part, detail, root]) {
+        editor.unselectEntity();
+        renderer.events.dispatch("lclick", { pickingObject: entity });
+        expect(editor.getSelectedEntity()).toBe(root);
+    }
+});
+
+test("ctrl+click on a gizmo handle keeps the selection", () => {
+    const { renderer, editor } = setup();
+    const { detail } = createNestedEntity();
+    editor.selectEntity(detail);
+    holdCtrl(renderer);
+
+    const handle = editor._scene._axisEntity.childEntities[0];
+    expect(handle.properties.noEdit).toBe(true);
+    expect(handle.rootEntity).not.toBe(handle);
+
+    renderer.events.dispatch("lclick", { pickingObject: handle });
+
+    expect(editor.getSelectedEntity()).toBe(detail);
+});
+
+test("the selectTarget option replaces the ctrl+click behavior", () => {
+    const selectTarget = vi.fn((entity) => entity.parent);
+    const { renderer, editor } = setup({ selectTarget });
+    const { part, detail } = createNestedEntity();
+    holdCtrl(renderer);
+
+    renderer.events.dispatch("lclick", { pickingObject: detail });
+
+    expect(selectTarget).toHaveBeenCalledWith(detail);
+    expect(editor.getSelectedEntity()).toBe(part);
 });
 
 test("an entity marked noEdit stays unselectable", () => {
