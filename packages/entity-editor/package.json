@@ -1,6 +1,6 @@
 {
     "name": "@openglobus/ext-entity-editor",
-    "version": "2.0.1",
+    "version": "2.0.2",
     "description": "Entity editor extension for OpenGlobus: entity properties dialog with the gizmo and 3D object manager",
     "type": "module",
     "license": "Apache-2.0",

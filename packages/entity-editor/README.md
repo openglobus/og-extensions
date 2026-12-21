@@ -21,7 +21,7 @@ A renderer without a globe takes it too: `new Renderer("frame", { extensions: [e
 Or at runtime:
 
 ```js
-await globe.extensions.load("https://cdn.jsdelivr.net/npm/@openglobus/ext-entity-editor@2.0.1/dist/index.js");
+await globe.extensions.load("https://cdn.jsdelivr.net/npm/@openglobus/ext-entity-editor@2.0.2/dist/index.js");
 ```
 
 The package also has the 3D object manager, it is added as a control:

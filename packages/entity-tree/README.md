@@ -21,7 +21,7 @@ Or at runtime, the exports is the EntityTree control:
 
 ```js
 const [editor, tree] = await globe.extensions.load([
-    "https://cdn.jsdelivr.net/npm/@openglobus/ext-entity-editor@2.0.1/dist/index.js",
+    "https://cdn.jsdelivr.net/npm/@openglobus/ext-entity-editor@2.0.2/dist/index.js",
     "https://cdn.jsdelivr.net/npm/@openglobus/ext-entity-tree@1.0.1/dist/index.js"
 ]);
 editor.exports.events.on("select", (entity) => tree.exports.addEntity(entity));
