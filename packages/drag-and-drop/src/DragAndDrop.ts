@@ -8,10 +8,42 @@ export interface IEntitySelector {
     selectEntity(entity: Entity): void;
 }
 
-export interface IDragAndDropParams extends IControlParams {
-    entityEditor?: IEntitySelector;
+/**
+ * A dropped file of a known kind, see the onDrop option.
+ * @public
+ * @property {"model" | "image" | "geotiff"} kind - Kind of the file.
+ * @property {File} file - The glb, gltf, obj, image or tif file.
+ * @property {File | null} [mtlFile] - Only for an obj: the mtl file dropped together with it.
+ * @property {LonLat | null} [lonLat] - The globe point under the drop, null when the drop is off the globe.
+ * @property {GeoTiffType} [tiffType] - Only for a GeoTIFF: the answer of the GeoTiffTypeDialog.
+ */
+export interface IDroppedFile {
+    kind: "model" | "image" | "geotiff";
+    file: File;
+    mtlFile?: File | null;
+    lonLat?: LonLat | null;
+    tiffType?: GeoTiffType;
 }
 
+/**
+ * Details of a drop, see the onDrop option.
+ * @public
+ * @property {File[]} unsupported - Dropped files of no known kind, an mtl file paired with an obj is not here.
+ */
+export interface IDropInfo {
+    unsupported: File[];
+}
+
+/**
+ * @public
+ */
+export interface IDragAndDropParams extends IControlParams {
+    entityEditor?: IEntitySelector;
+    /** Takes the dropped files, the control adds nothing to the globe */
+    onDrop?: (files: IDroppedFile[], info: IDropInfo) => void;
+}
+
+const MODEL_EXT = ["glb", "gltf", "obj"];
 const IMAGE_EXT = ["png", "jpg", "jpeg", "gif", "webp", "svg"];
 const TIFF_EXT = ["tif", "tiff"];
 
@@ -21,6 +53,14 @@ const MAX_BILLBOARD_SIZE = 256;
 function getExt(file: File): string {
     const i = file.name.lastIndexOf(".");
     return i !== -1 ? file.name.slice(i + 1).toLowerCase() : "";
+}
+
+function getKind(file: File): IDroppedFile["kind"] | null {
+    const ext = getExt(file);
+    if (MODEL_EXT.includes(ext)) return "model";
+    if (IMAGE_EXT.includes(ext)) return "image";
+    if (TIFF_EXT.includes(ext)) return "geotiff";
+    return null;
 }
 
 function getBaseName(file: File): string {
@@ -41,6 +81,15 @@ function loadImage(src: string): Promise<HTMLImageElement> {
  * Adds dropped files on the globe: glb/obj models and images are placed in the drop point,
  * GeoTIFF rasters are placed by their georeference. A GeoTIFF that is not an image for certain may hold
  * heights, its tags do not tell that, so the control asks whether to add it as a terrain or as a layer.
+ * With the onDrop option the control adds nothing and gives the dropped files to the application.
+ * @public
+ * @param {IDragAndDropParams} [options] - Control options:
+ * @param {IEntitySelector} [options.entityEditor] - Selects a dropped model.
+ * @param {Function} [options.onDrop] - Takes the dropped files instead of the control.
+ * @example
+ * planet.addControl(new DragAndDrop({
+ *     onDrop: (files, info) => console.log(files, info.unsupported)
+ * }));
  */
 export class DragAndDrop extends Control {
     public geoObjectsLayer: Vector;
@@ -49,6 +98,8 @@ export class DragAndDrop extends Control {
     public tiffTerrains: GeoTiffTerrain[];
 
     protected _entityEditor: IEntitySelector | null;
+
+    protected _onDropFiles: IDragAndDropParams["onDrop"] | null;
 
     /** Terrain to bring back when the control is removed */
     protected _baseTerrain: EmptyTerrain | null;
@@ -75,6 +126,8 @@ export class DragAndDrop extends Control {
 
         this._entityEditor = options.entityEditor || null;
 
+        this._onDropFiles = options.onDrop || null;
+
         this._baseTerrain = null;
 
         this._tiffDialog = null;
@@ -84,7 +137,9 @@ export class DragAndDrop extends Control {
 
     public override oninit() {
         addStyle();
-        this.planet!.addLayers([this.geoObjectsLayer, this.markersLayer]);
+        if (!this._onDropFiles) {
+            this.planet!.addLayers([this.geoObjectsLayer, this.markersLayer]);
+        }
     }
 
     public override onremove() {
@@ -147,8 +202,41 @@ export class DragAndDrop extends Control {
         e.preventDefault();
         if (!e.dataTransfer || !e.dataTransfer.files.length) return;
         const lonLat = this._getLonLatFromEvent(e);
-        this.addFiles(Array.from(e.dataTransfer.files), lonLat);
+        const files = Array.from(e.dataTransfer.files);
+        if (this._onDropFiles) {
+            this._passFiles(files, lonLat || null);
+        } else {
+            this.addFiles(files, lonLat);
+        }
     };
+
+    protected async _passFiles(files: File[], lonLat: LonLat | null) {
+        const mtlFile = files.find((f) => getExt(f) === "mtl") || null;
+        const pairedMtl = files.some((f) => getExt(f) === "obj") ? mtlFile : null;
+        const unsupported = files.filter((f) => !getKind(f) && f !== pairedMtl);
+
+        const described = await Promise.all(files.map((f) => this._describeFile(f, lonLat, mtlFile)));
+        const dropped = described.filter((f) => f !== null);
+
+        // The control can be removed while a dialog is open
+        if (this.renderer && (dropped.length || unsupported.length)) {
+            this._onDropFiles!(dropped, { unsupported });
+        }
+    }
+
+    protected async _describeFile(
+        file: File,
+        lonLat: LonLat | null,
+        mtlFile: File | null
+    ): Promise<IDroppedFile | null> {
+        const kind = getKind(file);
+        if (!kind) return null;
+        if (kind === "geotiff") {
+            const tiffType = await this._askTiffType(file);
+            return tiffType && { kind, file, lonLat, tiffType };
+        }
+        return getExt(file) === "obj" ? { kind, file, lonLat, mtlFile } : { kind, file, lonLat };
+    }
 
     protected _getLonLatFromEvent(e: DragEvent): LonLat | undefined {
         const h = this.renderer!.handler;

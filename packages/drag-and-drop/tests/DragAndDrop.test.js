@@ -332,3 +332,229 @@ describe("DragAndDrop selects a dropped model", () => {
         expect(() => control._selectEntity(entity)).not.toThrow();
     });
 });
+
+describe("DragAndDrop with onDrop", () => {
+    const lonLat = { lon: 10, lat: 20, height: 0 };
+    const file = (name) => new File([], name);
+
+    function setupDrop(options, point = lonLat) {
+        const container = document.createElement("div");
+        document.body.appendChild(container);
+
+        const control = new DragAndDrop(options);
+        control.planet = {
+            addLayer: vi.fn(),
+            addLayers: vi.fn(),
+            setTerrain: vi.fn(),
+            removeTerrain: vi.fn(),
+            getLonLatFromPixelTerrain: vi.fn(() => point || undefined)
+        };
+        const renderer = {
+            controls: {},
+            isInitialized: () => true,
+            getInnerContainer: () => container,
+            getUIContainer: () => document.body,
+            handler: { pixelRatio: 2, canvas: { getBoundingClientRect: () => ({ left: 5, top: 10 }) } }
+        };
+        control.addTo(renderer);
+
+        function dispatch(type, files) {
+            const e = new Event(type, { cancelable: true });
+            e.clientX = 15;
+            e.clientY = 30;
+            e.dataTransfer = { files, dropEffect: "none" };
+            container.dispatchEvent(e);
+            return e;
+        }
+
+        return { control, drop: (...files) => dispatch("drop", files), dragOver: () => dispatch("dragover", []) };
+    }
+
+    // Lets a call that should not happen show itself
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+    function expectUntouched(control) {
+        expect(control.planet.addLayer).not.toHaveBeenCalled();
+        expect(control.planet.addLayers).not.toHaveBeenCalled();
+        expect(control.planet.setTerrain).not.toHaveBeenCalled();
+        expect(control.geoObjectsLayer.getEntities()).toEqual([]);
+        expect(control.markersLayer.getEntities()).toEqual([]);
+        expect(control.tiffLayers).toEqual([]);
+        expect(control.tiffTerrains).toEqual([]);
+    }
+
+    async function closeDialog() {
+        const dialog = await waitDialog();
+        dialog.querySelector(".og-ddialog-header__buttons .og-button").click();
+    }
+
+    test("adds no layers at init", () => {
+        const { control } = setupDrop({ onDrop: vi.fn() });
+        expectUntouched(control);
+    });
+
+    test("dragover allows a copy", () => {
+        const { dragOver } = setupDrop({ onDrop: vi.fn() });
+        const e = dragOver();
+        expect(e.defaultPrevented).toBe(true);
+        expect(e.dataTransfer.dropEffect).toBe("copy");
+    });
+
+    test("passes models and images in one call, in the drop order", async () => {
+        const onDrop = vi.fn();
+        const { control, drop } = setupDrop({ onDrop });
+        const [png, glb, gltf] = [file("a.PNG"), file("b.glb"), file("c.gltf")];
+
+        expect(drop(png, glb, gltf).defaultPrevented).toBe(true);
+        await settle();
+
+        expect(onDrop.mock.calls).toEqual([
+            [
+                [
+                    { kind: "image", file: png, lonLat },
+                    { kind: "model", file: glb, lonLat },
+                    { kind: "model", file: gltf, lonLat }
+                ],
+                { unsupported: [] }
+            ]
+        ]);
+        expect(onDrop.mock.calls[0][0].map((f) => f.file.name)).toEqual(["a.PNG", "b.glb", "c.gltf"]);
+        const px = control.planet.getLonLatFromPixelTerrain.mock.calls[0][0];
+        expect([px.x, px.y]).toEqual([20, 40]);
+        expectUntouched(control);
+    });
+
+    test("is called for each drop", async () => {
+        const onDrop = vi.fn();
+        const { drop } = setupDrop({ onDrop });
+        drop(file("a.glb"));
+        drop(file("b.glb"));
+        await settle();
+        expect(onDrop).toHaveBeenCalledTimes(2);
+    });
+
+    test("pairs an obj with the mtl", async () => {
+        const onDrop = vi.fn();
+        const { control, drop } = setupDrop({ onDrop });
+        const [mtl, obj] = [file("a.mtl"), file("a.obj")];
+
+        drop(mtl, obj);
+        await settle();
+
+        const [files, info] = onDrop.mock.calls[0];
+        expect(files.length).toBe(1);
+        expect(files[0].file).toBe(obj);
+        expect(files[0].mtlFile).toBe(mtl);
+        expect(info.unsupported).toEqual([]);
+        expectUntouched(control);
+    });
+
+    test("an obj without an mtl has null", async () => {
+        const onDrop = vi.fn();
+        const { drop } = setupDrop({ onDrop });
+        drop(file("a.obj"));
+        await settle();
+        expect(onDrop.mock.calls[0][0][0].mtlFile).toBeNull();
+    });
+
+    test("lists unsupported files and an mtl without an obj", async () => {
+        const onDrop = vi.fn();
+        const { drop } = setupDrop({ onDrop });
+        const [txt, mtl] = [file("a.txt"), file("a.mtl")];
+
+        drop(txt, mtl);
+        await settle();
+
+        expect(onDrop).toHaveBeenCalledTimes(1);
+        const [files, info] = onDrop.mock.calls[0];
+        expect(files).toEqual([]);
+        expect(info.unsupported.length).toBe(2);
+        expect(info.unsupported[0]).toBe(txt);
+        expect(info.unsupported[1]).toBe(mtl);
+    });
+
+    test("waits for all GeoTIFF answers and keeps the drop order", async () => {
+        const onDrop = vi.fn();
+        const { control, drop } = setupDrop({ onDrop });
+        const [first, glb, second] = [file("first.tif"), file("a.glb"), file("second.tiff")];
+
+        drop(first, glb, second);
+        await clickButton("Layer");
+        await vi.waitFor(() =>
+            expect(document.querySelector(".og-geotiff-type__file")?.textContent).toBe("second.tiff")
+        );
+        await settle();
+        expect(onDrop).not.toHaveBeenCalled();
+        await clickButton("Terrain");
+        await settle();
+
+        expect(onDrop).toHaveBeenCalledTimes(1);
+        const files = onDrop.mock.calls[0][0];
+        expect(files.map((f) => f.file.name)).toEqual(["first.tif", "a.glb", "second.tiff"]);
+        expect(files.map((f) => f.tiffType)).toEqual(["layer", undefined, "terrain"]);
+        expectUntouched(control);
+    });
+
+    test("leaves out a GeoTIFF whose dialog is closed", async () => {
+        const onDrop = vi.fn();
+        const { control, drop } = setupDrop({ onDrop });
+
+        drop(file("dem.tif"), file("a.glb"));
+        await closeDialog();
+        await settle();
+
+        expect(onDrop).toHaveBeenCalledTimes(1);
+        expect(onDrop.mock.calls[0][0].map((f) => f.file.name)).toEqual(["a.glb"]);
+        expect(onDrop.mock.calls[0][1].unsupported).toEqual([]);
+        expectUntouched(control);
+    });
+
+    test("is not called when there is nothing to pass", async () => {
+        const onDrop = vi.fn();
+        const { drop } = setupDrop({ onDrop });
+
+        drop();
+        drop(file("dem.tif"));
+        await closeDialog();
+        await settle();
+
+        expect(onDrop).not.toHaveBeenCalled();
+    });
+
+    test("lonLat is null off the globe", async () => {
+        const onDrop = vi.fn();
+        const { drop } = setupDrop({ onDrop }, null);
+        drop(file("a.glb"));
+        await settle();
+        expect(onDrop.mock.calls[0][0][0].lonLat).toBeNull();
+    });
+
+    test("is not called once the control is removed", async () => {
+        const onDrop = vi.fn();
+        const { control, drop } = setupDrop({ onDrop });
+
+        drop(file("dem.tif"), file("a.glb"));
+        await waitDialog();
+        control.remove();
+        await settle();
+
+        expect(dialogs().length).toBe(0);
+        expect(onDrop).not.toHaveBeenCalled();
+        expectUntouched(control);
+    });
+
+    test("without onDrop the control adds the files itself", () => {
+        const { control, drop } = setupDrop();
+        expect(control.planet.addLayers).toHaveBeenCalledWith([control.geoObjectsLayer, control.markersLayer]);
+
+        control.addFiles = vi.fn();
+        const [glb, txt] = [file("a.glb"), file("a.txt")];
+        drop(glb, txt);
+
+        expect(control.addFiles).toHaveBeenCalledTimes(1);
+        const [files, point] = control.addFiles.mock.calls[0];
+        expect(files[0]).toBe(glb);
+        expect(files[1]).toBe(txt);
+        expect(point).toBe(lonLat);
+    });
+});

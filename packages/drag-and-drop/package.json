@@ -1,6 +1,6 @@
 {
     "name": "@openglobus/ext-drag-and-drop",
-    "version": "1.0.2",
+    "version": "1.1.0",
     "description": "Drag and drop extension for OpenGlobus: adds models, images and GeoTIFF files dropped on the globe",
     "type": "module",
     "license": "Apache-2.0",
