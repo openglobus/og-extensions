@@ -26,7 +26,7 @@ globe.planet.addLayer(layer);
 Or at runtime:
 
 ```js
-const { exports } = await globe.extensions.load("https://cdn.jsdelivr.net/npm/@openglobus/ext-geozarr@1.0.0/dist/index.js");
+const { exports } = await globe.extensions.load("https://cdn.jsdelivr.net/npm/@openglobus/ext-geozarr@1.0.1/dist/index.js");
 ```
 
 The classes can also be imported directly, without the extension:

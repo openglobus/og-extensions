@@ -27,7 +27,8 @@ const DATASETS = {
         bands: ["b04", "b8a"],
         renderOptions: {
             single: {
-                expression: "(b2 - b1) / (b2 + b1)",
+                bandFunction: "normalizedDifference",
+                bands: [2, 1],
                 colorScale: "greens",
                 domain: [0, 0.8]
             }
@@ -158,8 +159,10 @@ function createRangeRows(meta, rangeLimits) {
             createRangeRow(`${name} (band ${channel.band})`, range, rangeLimits ?? bandLimits(meta, channel.band));
         }
     } else if (single) {
-        const title = single.expression ? single.expression : `Band ${single.band}`;
-        createRangeRow(title, single.domain, rangeLimits ?? bandLimits(meta, single.band));
+        const title = single.bandFunction
+            ? `${typeof single.bandFunction === "string" ? single.bandFunction : "Band function"} (${(single.bands ?? [single.band ?? 1]).join(", ")})`
+            : `Band ${single.band ?? 1}`;
+        createRangeRow(title, single.domain, rangeLimits ?? bandLimits(meta, single.band ?? 1));
     }
 }
 

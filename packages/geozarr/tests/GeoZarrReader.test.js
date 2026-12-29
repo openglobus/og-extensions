@@ -365,8 +365,10 @@ describe("GeoZarrReader band statistics", () => {
         expect(multi.read).toEqual(["b1"]);
     });
 
-    it("reads the bands of an expression, its domain is not theirs", async () => {
-        const { read } = await readStats({ single: { expression: "b1 - b2", domain: [-1, 1] } });
+    it("reads the bands of a band function, its domain is not theirs", async () => {
+        const { read } = await readStats({
+            single: { bandFunction: "difference", bands: [1, 2], domain: [-1, 1] }
+        });
         expect(read).toEqual(["b1", "b2"]);
     });
 });
@@ -679,6 +681,33 @@ describe("GeoZarrLayer", () => {
         expect(layer.getDimensionValues().time).toBe("2020-02-01");
         expect(layer.reader.dataVersion).toBe(version + 1);
         expect(clearCache).toHaveBeenCalled();
+    });
+
+    it("evaluates a bandFunction with bands in argument order", async () => {
+        const layer = new GeoZarrLayer("ndvi", {
+            url: await createMultiscalesStore(),
+            bands: ["b1", "b2"],
+            renderOptions: {
+                single: {
+                    bandFunction: "normalizedDifference",
+                    bands: [2, 1],
+                    domain: [0, 1],
+                    colors: ["#000000", "#ffffff"]
+                }
+            }
+        });
+        await layer.whenReady();
+
+        expect(layer._readSamples).toEqual([1, 0]);
+
+        // x = 1 (b1 = 1), y = 3 (b2 = 3) => (b2 - b1) / (b2 + b1) = (3 - 1) / (3 + 1) = 0.5
+        const tileData = await layer.reader.readTileRasters(tileSegment(tileExtent(1, 60, 2, 61), EPSG4326), 1, [1, 0]);
+        expect(Array.from(tileData.rasters[0])).toEqual([3]);
+        expect(Array.from(tileData.rasters[1])).toEqual([1]);
+
+        const image = layer._renderToImageData(tileData);
+        expect(image.data[0]).toBeCloseTo(128, -1);
+        expect(image.data[3]).toBe(255);
     });
 
     it("keeps the rendered images until the tiles of other dimensions are read", async () => {

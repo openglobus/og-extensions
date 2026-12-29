@@ -998,12 +998,12 @@ export class GeoZarrReader extends geotiff.RasterReader<IGeoZarrReaderParams> {
     }
 
     /**
-     * Returns the limits of a band from the render options. The domain of an expression is not the one of its bands.
+     * Returns the limits of a band from the render options. The domain of a band function is not the one of its bands.
      */
     protected _getUserLimits(band: number): IBandStats | null {
         const { single, multi } = this.options.renderOptions ?? {};
 
-        if (single?.domain && !single.expression && (single.band ?? 1) === band) {
+        if (single?.domain && !single.bandFunction && (single.band ?? 1) === band) {
             return { min: single.domain[0], max: single.domain[1] };
         }
 

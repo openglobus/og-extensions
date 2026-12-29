@@ -1,6 +1,6 @@
 {
     "name": "@openglobus/ext-geozarr",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "description": "GeoZarr extension for OpenGlobus: renders GeoZarr datacubes (Zarr v2 and v3) as GeoTIFF-style layers",
     "type": "module",
     "license": "Apache-2.0",
@@ -31,6 +31,6 @@
         "zarrita": "^0.7.5"
     },
     "peerDependencies": {
-        "@openglobus/og": "^1.0.0-rc.54"
+        "@openglobus/og": "^1.0.0-rc.60"
     }
 }
